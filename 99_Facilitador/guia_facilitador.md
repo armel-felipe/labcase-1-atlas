@@ -30,7 +30,7 @@ Não inserir nem inventar inconsistências de registros como “pegadinha”. Os
 
 ## Política de liberação de informação
 
-Materialize e preserve os CSVs originais. Conceda dados conforme a equipe peça, anote cópia/recorte e não reescreva a verdade-base para favorecer a hipótese apresentada. Requisição vaga pode receber pergunta de escopo. Para cada pacote, classifique: completo, parcial ou não concedido, com a razão em linguagem de stakeholder. Toda recusa admite reengajamento: a equipe pode explicar propósito, limitar período/campos, oferecer salvaguarda ou trazer evidência que reduza o risco percebido.
+Materialize e preserve os CSVs originais; o gerador também mantém um XLSX pareado de cada tabela em `data_room_seed/`. Use os CSVs como fontes do serviço de liberação e entregue os arquivos aprovados em XLSX. Conceda dados conforme a equipe peça, anote cópia/recorte e não reescreva a verdade-base para favorecer a hipótese apresentada. Requisição vaga pode receber pergunta de escopo. Para cada pacote, classifique: completo, parcial ou não concedido, com a razão em linguagem de stakeholder. Toda recusa admite reengajamento: a equipe pode explicar propósito, limitar período/campos, oferecer salvaguarda ou trazer evidência que reduza o risco percebido.
 
 ### Seis perfis e respostas
 

@@ -2,13 +2,18 @@
 """Gera o Data Room sintético da Indústria Atlas com seed fixa.
 
 Uso: python3 gerar_data_room.py [--output data_room_seed]
-Sem dependências externas. Datas e relacionamentos são reproduzíveis.
+Instale as dependências com `python3 -m pip install -r requirements.txt`.
+Datas e relacionamentos são reproduzíveis; são gravados CSV e XLSX.
 """
 from __future__ import annotations
 import argparse, csv, random
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
+import os
+
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 
 SEED = 20261111
 R = random.Random(SEED)
@@ -55,6 +60,33 @@ def write_csv(folder: Path, name: str, rows: list[dict]):
     if not rows: return
     with (folder / name).open("w", newline="", encoding="utf-8-sig") as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]),extrasaction="ignore"); w.writeheader(); w.writerows(rows)
+
+def csv_to_xlsx(csv_path: Path, xlsx_path: Path) -> None:
+    """Create a one-sheet XLSX copy with every CSV field preserved as text."""
+    csv_path, xlsx_path = Path(csv_path), Path(xlsx_path)
+    temporary = xlsx_path.with_name(f".{xlsx_path.name}.tmp")
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet("Dados")
+    try:
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as source:
+            for row in csv.reader(source):
+                cells = []
+                for value in row:
+                    cell = WriteOnlyCell(worksheet, value=value)
+                    cell.data_type = "s"
+                    cells.append(cell)
+                worksheet.append(cells)
+        workbook.save(temporary)
+        os.replace(temporary, xlsx_path)
+    except Exception:
+        try:
+            workbook.save(temporary)
+        except Exception:
+            pass
+        raise
+    finally:
+        temporary.unlink(missing_ok=True)
+        workbook.close()
 
 def split_qty(total:int, n:int, minimum:int=1)->list[int]:
     vals=[minimum]*n
@@ -260,6 +292,8 @@ def main():
             finance.append({"periodo_gerencial":period,"data_inicio":start,"data_fim":end,"conta_gerencial":cat,"valor_reais":f"{val:.2f}","observacao":"frete emergencial destacado dos custos variáveis" if cat=="Fretes emergenciais" else "controle gerencial fictício; não transacional"})
     # Dicionário e catálogo de liberação (nenhum dado é copiado à pasta de consultores nesta geração).
     write_csv(out,"pedidos.csv",orders); write_csv(out,"alteracoes_programacao.csv",plan_changes); write_csv(out,"expedicoes.csv",shipments); write_csv(out,"producao.csv",production); write_csv(out,"paradas.csv",downtime); write_csv(out,"manutencao.csv",maint); write_csv(out,"movimentos_estoque.csv",inventory); write_csv(out,"compras.csv",purchases); write_csv(out,"previsoes.csv",forecasts); write_csv(out,"logistica.csv",logistics); write_csv(out,"financeiro_mensal.csv",finance)
+    for csv_path in sorted(out.glob("*.csv")):
+        csv_to_xlsx(csv_path, csv_path.with_suffix(".xlsx"))
     metrics={"pedidos":len(orders),"alteracoes_programacao":len(plan_changes),"expedicoes":len(shipments),"producao":len(production),"paradas":len(downtime),"manutencao":len(maint),"movimentos":len(inventory),"compras":len(purchases),"previsoes":len(forecasts),"logistica":len(logistics),"cadastros":len(skus)+len(machines)+len(customers)+len(materials)+len(finance)}
     (out/"manifesto.txt").write_text("Atlas Data Room sintético\nSeed: %d\nJanela operacional: 2026-05-04 a 2026-11-01 (26 semanas)\n"%SEED+"\n".join(f"{k}: {v:,}" for k,v in metrics.items())+f"\nTotal aproximado de linhas: {sum(metrics.values()):,}\nGerado localmente; todos os nomes e dados são fictícios.\n",encoding="utf-8")
     print(f"Gerado em {out}; linhas aproximadas: {sum(metrics.values()):,}")

@@ -107,9 +107,9 @@ def create_server(host: str, port: int, service, api_token: str, download_token:
                     artifact = service.download_path(match.group(1))
                     size = artifact.stat().st_size
                     self.send_response(200)
-                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                     self.send_header("Content-Length", str(size))
-                    self.send_header("Content-Disposition", f'attachment; filename="case-atlas-{match.group(1)}.csv"')
+                    self.send_header("Content-Disposition", f'attachment; filename="case-atlas-{match.group(1)}.xlsx"')
                     self.send_header("Cache-Control", "private, no-store")
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.end_headers()

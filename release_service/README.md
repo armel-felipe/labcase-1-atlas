@@ -1,10 +1,10 @@
 # Case Atlas Release Service
 
-Serviço para registrar pedidos e disponibilizar cópias autorizadas dos CSVs. O custom skill carrega apenas a política geral e o perfil da persona escolhida; o modelo do workspace executa avaliações separadas do facilitador e do stakeholder. O serviço exige que ambos permitam o escopo, aplica a interseção de dados e nunca altera os arquivos originais.
+Serviço para registrar pedidos e disponibilizar cópias autorizadas em XLSX. Os CSVs continuam sendo as fontes e não são alterados. O custom skill carrega apenas a política geral e o perfil da persona escolhida; o modelo do workspace executa avaliações separadas do facilitador e do stakeholder. O serviço exige que ambos permitam o escopo e aplica a interseção de dados antes de gravar um workbook `.xlsx` válido.
 
 ## Estado
 
-O backend e o custom skill estão instalados e ativos na VPS. O skill lê `workspace.name`, `user_id` e `trackedChatId` do contexto interno do AnythingLLM 1.19.0; esses metadados não são argumentos do modelo. A documentação pública não promete esses campos, então falta validar uma invocação real e repetir esse teste após atualizações do AnythingLLM. Sem workspace, usuário ou chat no contexto, o skill falha fechado.
+O backend e o custom skill estão instalados na VPS. O código deste repositório grava liberações em XLSX; a versão alterada passa a valer na VPS após sincronizar os arquivos e reconstruir o serviço. O skill lê `workspace.name`, `user_id` e `trackedChatId` do contexto interno do AnythingLLM 1.19.0; esses metadados não são argumentos do modelo. A documentação pública não promete esses campos, então falta validar uma invocação real e repetir esse teste após atualizações do AnythingLLM. Sem workspace, usuário ou chat no contexto, o skill falha fechado.
 
 Para julgar um pedido novo, o skill busca no serviço a política geral e somente o perfil da persona selecionada. O texto da política/perfil e as últimas 12 mensagens do chat são enviados ao modelo configurado no workspace para duas avaliações separadas. O CSV original e suas linhas não são enviados ao modelo. O serviço recebe apenas a requisição estruturada e as decisões finais.
 
@@ -14,7 +14,7 @@ O Caddy publica a rota de download com autenticação Basic individual e encamin
 
 ## Executar localmente
 
-Requer Python 3.12; usa somente a biblioteca padrão.
+Requer Python 3.12 e `openpyxl` (declarado em `requirements.txt`).
 
 ```bash
 export CASE_RELEASE_SOURCE_DIR=/opt/agent-projects/case_lab/99_Facilitador/data_room_seed
@@ -23,10 +23,11 @@ export CASE_RELEASE_API_TOKEN='<segredo aleatório com pelo menos 32 caracteres>
 export CASE_RELEASE_DOWNLOAD_TOKEN='<outro segredo aleatório com pelo menos 32 caracteres>'
 export CASE_RELEASE_HOST=127.0.0.1
 export CASE_RELEASE_PORT=8091
+python3 -m pip install -r requirements.txt
 python3 -m release_service
 ```
 
-Mantenha `CASE_RELEASE_STORAGE_DIR` fora do Git e faça backup de `releases.sqlite3` e `artifacts/` juntos. O mount de `99_Facilitador/data_room_seed` no processo/contêiner do serviço deve ser somente leitura. Nunca monte `99_Facilitador/` no AnythingLLM dos consultores.
+Mantenha `CASE_RELEASE_STORAGE_DIR` fora do Git e faça backup de `releases.sqlite3` e `artifacts/` juntos. O mount de `99_Facilitador/data_room_seed` no processo/contêiner do serviço deve ser somente leitura. Nunca monte `99_Facilitador/` no AnythingLLM dos consultores. `gerar_data_room.py` cria um CSV e um XLSX por tabela na base; o serviço lê o CSV e grava cada liberação como XLSX.
 
 Gere os dois segredos fora do repositório, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`. Não reutilize o token de API do AnythingLLM.
 
@@ -95,7 +96,7 @@ Content-Type: application/json
 }
 ```
 
-Uma liberação bem-sucedida retorna `release_id`, escopo, hashes e número de linhas. O endereço de download é estável: `https://llm.armelfelipe.com.br/v1/releases/<release_id>/download`. Pedidos com o mesmo propósito, escopo, salvaguardas e hash atual da fonte reutilizam o artefato ativo; um escopo mais restrito pode gerar uma cópia derivada do mesmo snapshot da fonte nessas mesmas condições. Se as salvaguardas ou a fonte mudarem, ou se o pedido for mais amplo ou tiver outra finalidade, haverá nova negociação. As liberações antigas mantêm seus próprios snapshots e permanecem disponíveis até revogação explícita.
+Uma liberação bem-sucedida retorna `release_id`, escopo, hashes e número de linhas. O endereço de download é estável: `https://llm.armelfelipe.com.br/v1/releases/<release_id>/download`. A rota responde com o tipo MIME de XLSX e um nome `.xlsx` para download. Pedidos com o mesmo propósito, escopo, salvaguardas e hash atual da fonte reutilizam o artefato ativo; um escopo mais restrito pode gerar uma cópia derivada do mesmo snapshot da fonte nessas mesmas condições. Se as salvaguardas ou a fonte mudarem, ou se o pedido for mais amplo ou tiver outra finalidade, haverá nova negociação. As liberações antigas mantêm seus próprios snapshots e permanecem disponíveis até revogação explícita.
 
 ## Fronteira de download no Caddy
 
@@ -125,4 +126,4 @@ Na raiz do projeto:
 python3 -m unittest discover -s tests -v
 ```
 
-Os testes cobrem catálogo/escopo CSV, consenso, persistência, reutilização, revogação e autenticação HTTP. Eles não substituem o piloto integrado no AnythingLLM e no Caddy.
+Os testes cobrem catálogo/escopo CSV, geração de workbook XLSX, consenso, persistência, reutilização, revogação e autenticação HTTP. Eles não substituem o piloto integrado no AnythingLLM e no Caddy.

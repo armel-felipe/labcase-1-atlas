@@ -1,4 +1,5 @@
 import csv
+from openpyxl import load_workbook
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,7 +73,7 @@ class ReleaseServiceTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "refused")
         self.assertIsNone(result["release_id"])
-        self.assertEqual(list((self.storage / "artifacts").glob("*.csv")), [])
+        self.assertEqual(list((self.storage / "artifacts").glob("*.xlsx")), [])
 
     def test_clarification_does_not_create_artifact(self):
         request = self.request()
@@ -81,7 +82,7 @@ class ReleaseServiceTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "clarify")
         self.assertIsNone(result["release_id"])
-        self.assertEqual(list((self.storage / "artifacts").glob("*.csv")), [])
+        self.assertEqual(list((self.storage / "artifacts").glob("*.xlsx")), [])
 
     def test_partial_scopes_publish_only_intersection(self):
         request = self.request()
@@ -104,7 +105,19 @@ class ReleaseServiceTests(unittest.TestCase):
         self.assertEqual(second["release_id"], release["release_id"])
         self.assertTrue(second["reused"])
         self.assertEqual(self.service.get_request(second["request_id"])["status"], "released")
-        self.assertEqual(len(list((self.storage / "artifacts").glob("*.csv"))), 1)
+        artifact_files = list((self.storage / "artifacts").glob("*.xlsx"))
+        self.assertEqual(len(artifact_files), 1)
+        workbook = load_workbook(artifact_files[0], read_only=True, data_only=True)
+        self.assertEqual(
+            list(workbook.active.iter_rows(values_only=True)),
+            [
+                ("pedido_id", "data_pedido", "quantidade_pedida"),
+                ("P-1", "2026-05-01", "10"),
+                ("P-2", "2026-05-02", "20"),
+                ("P-3", "2026-05-03", "30"),
+            ],
+        )
+        workbook.close()
 
     def test_narrower_request_creates_derivative_of_existing_release(self):
         broad = self.request(date_from="2026-05-01", date_to="2026-05-03")
@@ -194,7 +207,7 @@ class ReleaseServiceTests(unittest.TestCase):
                 self.request()
 
         self.assertEqual(outside_reads, [])
-        self.assertEqual(list((self.storage / "artifacts").glob("*.csv")), [])
+        self.assertEqual(list((self.storage / "artifacts").glob("*.xlsx")), [])
 
 
 if __name__ == "__main__":

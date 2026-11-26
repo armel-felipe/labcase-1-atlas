@@ -1,6 +1,6 @@
 # Case Lab — Indústria Atlas
 
-O Case Lab é uma simulação compartilhada de consultoria. A pasta do projeto na VPS é a base viva; o AnythingLLM oferece a interface comum para a equipe; o GitHub continua sendo usado por você para versionar mudanças quando fizer a sincronização manual.
+O Case Lab é uma simulação compartilhada de consultoria. A pasta do projeto na VPS é a base viva; o AnythingLLM oferece a interface comum para a equipe; o repositório público `armel-felipe/labcase-1-atlas` versiona o código, a documentação e os dados sintéticos. A sincronização para o GitHub é manual.
 
 ## Experiência desejada para o consultor
 
@@ -32,7 +32,7 @@ flowchart TD
     S -->|"decisões do facilitador<br/>e stakeholder"| R
     X -->|"somente leitura"| R
     R --> DB["Registro SQLite<br/>pedidos, decisões, hashes"]
-    R --> ART["Artefatos CSV persistentes"]
+    R --> ART["Artefatos XLSX persistentes"]
     ART -->|"link estável<br/>sem expiração automática"| GATE["Caddy<br/>Basic Auth individual + token interno"]
     GATE --> C
 
@@ -45,14 +45,14 @@ flowchart TD
     M -->|"disponível em consultas futuras"| F
     X -.->|"não montado no AnythingLLM"| F
 
-    VPS -.->|"sincronização manual"| G["GitHub privado<br/>labcase-1-atlas"]
+    VPS -.->|"sincronização manual"| G["GitHub público<br/>labcase-1-atlas"]
 ```
 
 Os consultores entram com contas individuais no AnythingLLM e usam o workspace compartilhado. O Agent Mode conduz a conversa com o modelo configurado e pode acionar o File System Agent para ler o briefing, as personas e a memória. A ata é apresentada ao consultor; a gravação na pasta compartilhada só deve ocorrer depois de uma confirmação explícita. Outros usuários podem consultar os arquivos salvos em conversas futuras.
 
-Para liberação de arquivos de dados, o custom Agent Skill chama um serviço privado fora do AnythingLLM. Esse serviço é o único componente autorizado a ler `99_Facilitador/`, montada nele somente em leitura. Ele fornece ao modelo apenas a política geral e o perfil da persona selecionada; o modelo faz duas avaliações separadas como facilitador e stakeholder, usando também as últimas 12 mensagens do chat. O CSV original e suas linhas não são enviados ao modelo. O serviço exige que ambas as avaliações permitam o escopo, valida colunas e período no catálogo fechado, exporta uma cópia CSV e registra a conversa de origem e os hashes. A cópia fica disponível por link estável, sem expiração automática, atrás de autenticação individual do Caddy. Detalhes em [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
+Para liberação de arquivos de dados, o custom Agent Skill chama um serviço privado fora do AnythingLLM. Esse serviço é o único componente autorizado a ler `99_Facilitador/`, montada nele somente em leitura. Ele fornece ao modelo apenas a política geral e o perfil da persona selecionada; o modelo faz duas avaliações separadas como facilitador e stakeholder, usando também as últimas 12 mensagens do chat. O CSV original e suas linhas não são enviados ao modelo. O serviço exige que ambas as avaliações permitam o escopo, valida colunas e período no catálogo fechado, gera um workbook XLSX válido com o escopo autorizado e registra a conversa de origem e os hashes. A cópia fica disponível por link estável, sem expiração automática, atrás de autenticação individual do Caddy. Detalhes em [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
 
-O AnythingLLM recebe dois mounts específicos: `00_Para_Consultores/` em somente leitura e `memoria/` em leitura e escrita. `99_Facilitador/` fica fora dos mounts. O GitHub privado é usado para versionamento manual; não participa da execução do workspace nem sincroniza arquivos automaticamente.
+O AnythingLLM recebe dois mounts específicos: `00_Para_Consultores/` em somente leitura e `memoria/` em leitura e escrita. `99_Facilitador/` fica fora dos mounts. O GitHub público é usado para versionamento manual do código, da documentação e dos dados sintéticos versionados; não participa da execução do workspace nem sincroniza arquivos automaticamente. Nunca versionar tokens, senhas, dados reais de consultores ou artefatos operacionais de liberação.
 
 ## Validação da arquitetura
 
@@ -67,7 +67,7 @@ Essas verificações validam os dados e o isolamento dos mounts, mas ainda não 
 
 ## GitHub do projeto
 
-Nenhuma integração ou configuração do GitHub é necessária para o AnythingLLM funcionar. O workspace usa a pasta viva da VPS; o repositório privado `armel-felipe/labcase-1-atlas` serve para versionamento manual do código e da documentação. O fluxo de liberação e seu diagrama estão documentados neste README e em [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
+Nenhuma integração ou configuração do GitHub é necessária para o AnythingLLM funcionar. O workspace usa a pasta viva da VPS; o repositório público `armel-felipe/labcase-1-atlas` serve para versionamento manual do código, documentação e dados sintéticos. O fluxo de liberação e seu diagrama estão documentados neste README e em [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
 
 ## Pastas que o AnythingLLM pode acessar
 
@@ -84,11 +84,37 @@ Não monte `99_Facilitador/`, nem a pasta-pai `case_lab/`. Isso mantém os mater
 
 O Agent Mode mantém o fluxo de entrevistas. Para pedidos de dados, veja as etapas, os limites de acesso e o estado operacional em [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
 
+## Manutenção local e deploy
+
+O repositório público contém o código, a documentação e os dados sintéticos do caso. Não adicione dados reais, credenciais, o banco SQLite ou os artefatos de liberação. Para preparar um clone local:
+
+```bash
+git clone git@github.com:armel-felipe/labcase-1-atlas.git
+cd labcase-1-atlas
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python 99_Facilitador/gerar_data_room.py
+python 99_Facilitador/verificar_data_room.py
+python -m unittest discover -s tests -v
+```
+
+O gerador materializa cada tabela como CSV e XLSX no Data Room. Antes de publicar mudanças, revise `git status`, commit em uma branch e envie-a para `origin`. No servidor, integre a branch desejada no checkout `/opt/agent-projects/case_lab`, gere os dois formatos e reconstrua o serviço:
+
+```bash
+cd /opt/agent-projects/case_lab
+git pull --ff-only
+python3 99_Facilitador/gerar_data_room.py
+docker compose -f compose.release.yml up -d --build
+```
+
+O checkout da VPS precisa estar na branch que contém as mudanças antes do `git pull`. Os arquivos `.env`, o armazenamento em `case_release_storage/` e os mounts do AnythingLLM ficam fora do versionamento.
+
 ## Liberação de dados do facilitador
 
-O serviço de liberação mantém `99_Facilitador/` fora dos mounts do AnythingLLM, registra decisões em SQLite e produz cópias CSV imutáveis. A implementação está ativa na VPS; este repositório documenta o fluxo, sem tokens ou credenciais da implantação. O código e os arquivos Compose usados na VPS permanecem no checkout `/opt/agent-projects/case_lab` e não fazem parte desta atualização documental. A rota ativa no Caddy exige autenticação Basic individual da equipe. Consulte [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
+O serviço de liberação mantém `99_Facilitador/` fora dos mounts do AnythingLLM, registra decisões em SQLite e produz cópias XLSX imutáveis; os CSVs originais continuam sendo as fontes. O código e a configuração Compose versionados não contêm tokens ou credenciais da implantação. A rota de download exige autenticação Basic individual da equipe. Consulte [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
 
-A integração está ativa na VPS: o serviço de liberação não publica porta no host, o custom Agent Skill está instalado no armazenamento persistente do AnythingLLM, e a rota de download do Caddy exige Basic Auth individual. O teste da fronteira retornou `401` sem credenciais e alcançou o serviço com as três contas válidas. Ainda não foi publicado nenhum CSV. Falta testar uma invocação real pelo chat para confirmar os metadados internos de usuário e conversa.
+O serviço de liberação não publica porta no host; a rota de download do Caddy exige Basic Auth individual. A versão deste repositório gera downloads XLSX; para aplicar a mudança na VPS, sincronize este checkout, regenere a base com os dois formatos e reconstrua o serviço com `docker compose -f compose.release.yml up -d --build`. O teste da fronteira retornou `401` sem credenciais e alcançou o serviço com as três contas válidas. Falta testar uma invocação real pelo chat para confirmar os metadados internos de usuário e conversa e validar o download XLSX após o deploy.
 
 Para cada pedido novo, o skill envia as últimas 12 mensagens relevantes e o contexto de política/persona ao provider LLM configurado no workspace, em duas avaliações de role-play. No ambiente verificado, o provider é `generic-openai` com endpoint `router.hostinger.com`. O CSV original e suas linhas não são enviados ao modelo. A integração foi ativada após autorização para esse tratamento; faça um primeiro pedido vago pelo chat e confirme que ele pede esclarecimento antes de solicitar dados reais.
 
@@ -108,4 +134,4 @@ Após atualizar/recarregar a página do AnythingLLM, abra uma conversa nova no w
 
 Em 13/11/2026, foram confirmados na VPS os mounts dos materiais de consultoria (somente leitura) e da memória (leitura e escrita). `99_Facilitador/` ficou fora dos mounts do AnythingLLM. O serviço de liberação de dados, o skill e a rota autenticada do Caddy estão ativos.
 
-Pendente: executar um piloto real pelo chat autenticado do AnythingLLM para confirmar a invocação do skill, a captura dos identificadores internos do usuário e da conversa e o comportamento do provider. Nenhum CSV foi liberado até o momento. A sincronização para o GitHub continua manual.
+Pendente: executar um piloto real pelo chat autenticado do AnythingLLM para confirmar a invocação do skill, a captura dos identificadores internos do usuário e da conversa e o comportamento do provider. A sincronização para o GitHub continua manual.

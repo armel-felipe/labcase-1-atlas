@@ -8,7 +8,7 @@ from typing import Any
 
 from .catalog import CATALOG
 from .decision_context import build_decision_context
-from .exporter import export_csv
+from .exporter import export_xlsx
 from .store import ReleaseStore, utc_now
 
 OUTCOMES = {"complete", "partial", "clarify", "refuse"}
@@ -190,7 +190,7 @@ class ReleaseService:
             return None
         parents.sort(key=lambda item: (len(item["scope"]["columns"]), item["created_at"]))
         parent = parents[0]
-        artifact_path, artifact_hash, row_count = export_csv(self.source_dir, self.artifact_dir, scope)
+        artifact_path, artifact_hash, row_count = export_xlsx(self.source_dir, self.artifact_dir, scope)
         if hashlib.sha256(source_path.read_bytes()).hexdigest() != source_hash:
             artifact_path.unlink(missing_ok=True)
             raise RuntimeError("source changed while the reused scope was being generated")
@@ -265,7 +265,7 @@ class ReleaseService:
         parents = [r for r in existing if r["source_sha256"] == source_hash and _scope_covers(r["scope"], allowed_scope)]
         parents.sort(key=lambda item: (len(item["scope"]["columns"]), item["created_at"]))
         parent_id = parents[0]["release_id"] if parents else None
-        artifact_path, artifact_hash, row_count = export_csv(self.source_dir, self.artifact_dir, allowed_scope)
+        artifact_path, artifact_hash, row_count = export_xlsx(self.source_dir, self.artifact_dir, allowed_scope)
         latest_source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
         if latest_source_hash != source_hash:
             artifact_path.unlink(missing_ok=True)

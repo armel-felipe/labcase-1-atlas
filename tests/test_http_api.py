@@ -1,4 +1,5 @@
 import csv
+from io import BytesIO
 import json
 import tempfile
 import threading
@@ -6,6 +7,8 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+from openpyxl import load_workbook
 
 from release_service.http_api import create_server
 from release_service.service import ReleaseService
@@ -96,8 +99,11 @@ class HttpApiTests(unittest.TestCase):
         status, headers, content = self.call("GET", f"/v1/releases/{release_id}/download", headers={"X-Case-Atlas-Gateway-Token": self.download_token})
 
         self.assertEqual(status, 200)
-        self.assertIn("attachment;", headers["Content-Disposition"])
-        self.assertEqual(content.decode("utf-8-sig").splitlines()[0], "pedido_id,data_pedido")
+        self.assertEqual(headers["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.assertIn(".xlsx", headers["Content-Disposition"])
+        workbook = load_workbook(BytesIO(content), read_only=True, data_only=True)
+        self.assertEqual(list(workbook.active.iter_rows(values_only=True)), [("pedido_id", "data_pedido"), ("P-1", "2026-05-01")])
+        workbook.close()
 
     def test_bad_json_and_unknown_routes_return_client_errors(self):
         request = Request(self.base + "/v1/requests", data=b"{bad", method="POST", headers={"Authorization": f"Bearer {self.api_token}", "Content-Type": "application/json"})

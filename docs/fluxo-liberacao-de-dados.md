@@ -2,9 +2,9 @@
 
 ## Objetivo e limites
 
-Este fluxo libera somente arquivos CSV do data room do facilitador. A conversa de entrevista continua acontecendo no workspace Case Atlas do AnythingLLM. Não há aprovação humana posterior: a publicação depende da decisão lógica do facilitador e da persona entrevistada, representados em duas avaliações separadas.
+O serviço mantém os CSVs como fontes e libera aos consultores workbooks XLSX válidos. Sempre que o serviço aplica recorte de colunas, filtro de datas ou outro processamento autorizado, grava e entrega o resultado em `.xlsx`. A conversa de entrevista continua acontecendo no workspace Case Atlas do AnythingLLM. Não há aprovação humana posterior: a publicação depende da decisão lógica do facilitador e da persona entrevistada, representados em duas avaliações separadas.
 
-O AnythingLLM usado pelos consultores não monta `99_Facilitador/`. Um serviço privado é o único componente com acesso a essa pasta, montada em leitura. O serviço valida o arquivo e o escopo, exporta uma cópia autorizada e preserva os CSVs originais.
+O AnythingLLM usado pelos consultores não monta `99_Facilitador/`. Um serviço privado é o único componente com acesso a essa pasta, montada em leitura. O serviço valida o arquivo e o escopo, exporta uma cópia XLSX autorizada e preserva os CSVs originais.
 
 ## Componentes e fronteiras
 
@@ -14,7 +14,7 @@ O AnythingLLM usado pelos consultores não monta `99_Facilitador/`. Um serviço 
 | Custom Agent Skill | Cria o pedido, carrega o contexto escolhido, encaminha as decisões e retorna o link | Não lê arquivos nem recebe linhas do CSV |
 | Provedor LLM do workspace | Avalia separadamente o facilitador e a persona entrevistada | Recebe a política geral, apenas o perfil selecionado e as últimas 12 mensagens; não recebe linhas do CSV |
 | Serviço `case-release` | Lê a fonte, valida o consenso e o escopo, registra a proveniência e exporta a cópia | Lê `99_Facilitador/` em modo somente leitura |
-| SQLite e armazenamento de artefatos | Mantêm pedidos, decisões, hashes, CSVs liberados e revogações | Volume persistente fora do Git |
+| SQLite e armazenamento de artefatos | Mantêm pedidos, decisões, hashes, XLSX liberados e revogações | Volume persistente fora do Git |
 | Caddy | Protege o link de download com Basic Auth individual e token interno de gateway | Encaminha apenas a rota de download ao serviço |
 
 O serviço não publica porta no host. `99_Facilitador/` não aparece nos mounts do AnythingLLM; somente o serviço de liberação pode ler essa pasta.
@@ -27,7 +27,7 @@ O serviço não publica porta no host. `99_Facilitador/` não aparece nos mounts
 4. Para um pedido novo, o serviço devolve a política geral de liberação e somente o perfil da persona selecionada. O skill envia esse contexto e as últimas 12 mensagens do chat ao provedor configurado no workspace.
 5. O modelo faz duas avaliações de role-play separadas: primeiro como facilitador, depois como a pessoa entrevistada. Cada uma pode permitir, limitar, pedir esclarecimento ou recusar.
 6. O serviço valida os resultados, calcula a interseção dos escopos permitidos e só exporta dados se ambas as avaliações permitirem. Recusa, dúvida, conflito, resultado inválido ou escopo vazio não gera arquivo. Filtros que o exportador não consegue aplicar também levam a esclarecimento; não são descartados silenciosamente.
-7. O exportador gera uma cópia determinística com as colunas autorizadas e, quando aplicável, o período autorizado. A fonte não é modificada. O serviço registra solicitante, chat de origem, data, justificativas, escopo, hash da fonte e hash do artefato.
+7. O exportador gera um workbook XLSX válido com as colunas autorizadas e, quando aplicável, o período autorizado. Identificadores e valores são mantidos como texto; a fonte CSV não é modificada. O serviço registra solicitante, chat de origem, data, justificativas, escopo, hash da fonte e hash do artefato.
 8. O skill retorna ao chat o resultado e, quando houver liberação, um link estável de download.
 9. O consultor baixa pelo Caddy com uma credencial Basic individual. A autenticação do download é separada do login e da permissão de acesso ao chat do AnythingLLM.
 
@@ -47,4 +47,4 @@ Para avaliar um pedido novo, o skill envia ao provedor do workspace a política 
 
 O serviço, o skill e a rota de download autenticada estão ativos na VPS. O serviço está saudável, não publica porta no host e lê a pasta do facilitador somente em modo leitura. O Caddy exige autenticação individual e encaminha a rota protegida ao serviço. Os testes de unidade e de fronteira de autenticação passaram.
 
-Ainda falta o piloto em uma conversa autenticada na interface para confirmar a captura real dos IDs de usuário/chat e o comportamento do provedor ao acionar a ferramenta. Nenhum CSV foi liberado por esse fluxo até o momento. O primeiro teste deve usar um pedido vago e confirmar que o agente pede esclarecimento sem gerar link.
+Ainda falta o piloto em uma conversa autenticada na interface para confirmar a captura real dos IDs de usuário/chat e o comportamento do provedor ao acionar a ferramenta. O primeiro teste deve usar um pedido vago e confirmar que o agente pede esclarecimento sem gerar link. Depois de sincronizar este código para a VPS, regenere os arquivos e reconstrua o container (`docker compose -f compose.release.yml up -d --build`); então um pedido aprovado deve aparecer no AnythingLLM com link que baixa um arquivo `.xlsx`.

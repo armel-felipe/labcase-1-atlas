@@ -1,14 +1,14 @@
-# Área do facilitador — acesso restrito por operação
+# Área do facilitador — material sintético
 
-**Não anexe nem compartilhe esta pasta com os consultores.** Ela contém a verdade-base do exercício, os dados ainda não liberados e os scripts que permitem regenerá-los. A organização em pastas não cria segurança: qualquer pessoa com leitura da pasta-pai pode abrir estes arquivos.
+Esta pasta contém a verdade-base do exercício, os dados sintéticos e os scripts para regenerá-los. O repositório do projeto é público, então todo o conteúdo versionado aqui pode ser lido por qualquer pessoa; não inclua dados reais, credenciais ou segredos operacionais. Na VPS, mantenha esta pasta fora dos mounts do AnythingLLM e monte-a somente em leitura no serviço de liberação.
 
 ## Conteúdo
 
 - `guia_facilitador.md`: verdade-base, limites da evidência, fichas de stakeholder, concessões, eventos e rubrica de avaliação.
 - `protocolo_e_log.md`: prompt para continuidade, regras de representação e log estruturado.
 - `dicionario_de_dados.md`: campos, chaves, unidades e avisos de interpretação.
-- `gerar_data_room.py`: gerador reproduzível, seed fixa.
+- `gerar_data_room.py`: gerador reproduzível, seed fixa; requer a dependência `openpyxl` de `requirements.txt`.
 - `verificar_data_room.py`: verificações automáticas de consistência.
-- `data_room_seed/`: os 15 CSVs materializados e manifesto de execução.
+- `data_room_seed/`: os 15 CSVs originais e seus 15 workbooks XLSX correspondentes, mais o manifesto de execução. O gerador reproduz os dois formatos; mantenha os CSVs como fontes do serviço de liberação.
 
-Faça uma cópia do CSV solicitado para `00_Para_Consultores/data_room/` somente quando a rodada autorizar a liberação. Registre a cópia no log. Se preferir não manter cópias extras, entregue um recorte diretamente na sessão e anote o nome, linhas/filtros e data.
+Os consultores recebem liberações pelo serviço autenticado no AnythingLLM. O serviço filtra uma cópia da fonte CSV e entrega o resultado como XLSX válido. Não copie arquivos diretamente para a pasta pública: registre a liberação, o escopo e os filtros no log.

@@ -1,6 +1,6 @@
 # Catálogo de dados sob solicitação
 
-O facilitador preparou um Data Room de seis meses, 4 de maio a 1º de novembro de 2026, com dados sintéticos e chaves relacionais. **Os CSVs não estão liberados nesta pasta.** Solicitem apenas o pacote necessário, com período, objetivo e campos; o facilitador pode liberar o arquivo completo, um recorte, uma extração parcial ou pedir melhor delimitação.
+O facilitador preparou um Data Room de seis meses, 4 de maio a 1º de novembro de 2026, com dados sintéticos e chaves relacionais. **Os dados não estão liberados nesta pasta.** Solicitem pelo AnythingLLM apenas o pacote necessário, com período, objetivo e campos; o facilitador pode liberar o arquivo completo, um recorte, uma extração parcial ou pedir melhor delimitação. Os nomes `.csv` nesta tabela identificam as fontes internas do catálogo. Arquivos liberados pelo serviço chegam como workbooks `.xlsx` para abrir no Excel.
 
 | Arquivo | Conteúdo | Chaves e usos comuns |
 |---|---|---|

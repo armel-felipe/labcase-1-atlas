@@ -1,4 +1,4 @@
-"""Create deterministic, filtered copies of allowlisted source CSVs."""
+"""Create filtered XLSX copies of allowlisted source CSVs."""
 
 import csv
 import hashlib
@@ -8,6 +8,9 @@ import uuid
 from datetime import date
 from pathlib import Path
 from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 
 from .catalog import CATALOG
 
@@ -26,8 +29,19 @@ def _parse_bound(value: Any, name: str) -> date | None:
         raise ValueError(f"{name} must be a valid date") from exc
 
 
-def export_csv(source_dir: Path, artifact_dir: Path, scope: dict[str, Any]) -> tuple[Path, str, int]:
-    """Export an allowlisted subset and return its path, SHA-256, and row count."""
+def _append_text_row(worksheet, values: list[str]) -> None:
+    cells = []
+    for value in values:
+        cell = WriteOnlyCell(worksheet, value=value)
+        # Keep identifiers and numeric-looking values as text, and prevent
+        # strings beginning with '=' from being interpreted as formulas.
+        cell.data_type = "s"
+        cells.append(cell)
+    worksheet.append(cells)
+
+
+def export_xlsx(source_dir: Path, artifact_dir: Path, scope: dict[str, Any]) -> tuple[Path, str, int]:
+    """Export an allowlisted subset as an XLSX workbook and return path, SHA-256, and row count."""
     filename = scope.get("file")
     if not isinstance(filename, str) or filename not in CATALOG:
         raise ValueError("file is not in the release catalog")
@@ -38,7 +52,7 @@ def export_csv(source_dir: Path, artifact_dir: Path, scope: dict[str, Any]) -> t
         raise ValueError("columns must be a non-empty list")
     if len(columns) != len(set(columns)) or any(col not in source.columns for col in columns):
         raise ValueError("columns contain duplicates or unapproved fields")
-    # Keep catalog order so equivalent scopes always produce byte-identical CSVs.
+    # Keep catalog order so equivalent scopes retain a stable column order.
     columns = [col for col in source.columns if col in columns]
 
     lower = _parse_bound(scope.get("date_from"), "date_from")
@@ -59,9 +73,11 @@ def export_csv(source_dir: Path, artifact_dir: Path, scope: dict[str, Any]) -> t
 
     artifact_root = Path(artifact_dir).resolve()
     artifact_root.mkdir(parents=True, exist_ok=True)
-    destination = artifact_root / f"{uuid.uuid4().hex}.csv"
+    destination = artifact_root / f"{uuid.uuid4().hex}.xlsx"
     temporary = artifact_root / f".{destination.name}.tmp"
     count = 0
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet("Dados")
     try:
         with source_path.open("r", encoding="utf-8-sig", newline="") as source_handle:
             reader = csv.DictReader(source_handle)
@@ -70,26 +86,33 @@ def export_csv(source_dir: Path, artifact_dir: Path, scope: dict[str, Any]) -> t
                 raise ValueError("source CSV schema does not match the release scope")
             if source.date_column and (lower or upper) and source.date_column not in headers:
                 raise ValueError("source CSV is missing its catalogued date field")
-            with temporary.open("w", encoding="utf-8-sig", newline="") as artifact_handle:
-                writer = csv.DictWriter(artifact_handle, fieldnames=columns, extrasaction="raise", lineterminator="\n")
-                writer.writeheader()
-                for row in reader:
-                    if lower or upper:
-                        raw_date = (row.get(source.date_column or "") or "")[:10]
-                        try:
-                            row_date = date.fromisoformat(raw_date)
-                        except ValueError as exc:
-                            raise ValueError("source row has an invalid catalogued date") from exc
-                        if lower and row_date < lower or upper and row_date > upper:
-                            continue
-                    writer.writerow({col: row.get(col, "") for col in columns})
-                    count += 1
-                    if count > MAX_RELEASE_ROWS:
-                        raise ValueError(f"release exceeds the {MAX_RELEASE_ROWS} row limit")
+            _append_text_row(worksheet, columns)
+            for row in reader:
+                if lower or upper:
+                    raw_date = (row.get(source.date_column or "") or "")[:10]
+                    try:
+                        row_date = date.fromisoformat(raw_date)
+                    except ValueError as exc:
+                        raise ValueError("source row has an invalid catalogued date") from exc
+                    if lower and row_date < lower or upper and row_date > upper:
+                        continue
+                _append_text_row(worksheet, [row.get(col, "") for col in columns])
+                count += 1
+                if count > MAX_RELEASE_ROWS:
+                    raise ValueError(f"release exceeds the {MAX_RELEASE_ROWS} row limit")
+        workbook.save(temporary)
         os.replace(temporary, destination)
         digest = hashlib.sha256(destination.read_bytes()).hexdigest()
         return destination, digest, count
     except Exception:
+        # Finish the write-only XML streams before closing, then remove the
+        # incomplete workbook. Errors from a malformed cell remain primary.
+        try:
+            workbook.save(temporary)
+        except Exception:
+            pass
         temporary.unlink(missing_ok=True)
         destination.unlink(missing_ok=True)
         raise
+    finally:
+        workbook.close()
