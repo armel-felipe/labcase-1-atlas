@@ -119,7 +119,7 @@ class HttpApiTests(unittest.TestCase):
         self.call("GET", f"/v1/releases/{unknown_id}/download", headers={"X-Case-Atlas-Gateway-Token": self.download_token}, expect_error=404)
 
     def test_decision_context_requires_api_auth_and_returns_selected_persona_only(self):
-        body = {"stakeholder_id": "ana"}
+        body = {"stakeholder_id": "ana", "file": "pedidos.csv"}
         self.call("POST", "/v1/decision-context", body, expect_error=401)
 
         status, _, result = self.call("POST", "/v1/decision-context", body, {"Authorization": f"Bearer {self.api_token}"})
@@ -127,6 +127,7 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Política comum", decoded["policy"])
         self.assertIn("perfil reservado", decoded["stakeholder_profile"])
+        self.assertEqual(decoded["available_columns"], ["pedido_id", "linha_pedido_id", "cliente_id", "sku_id", "data_pedido", "data_prometida", "quantidade_pedida", "preco_unitario", "canal", "pedido_abertura"])
 
     def test_revoked_release_returns_gone(self):
         _, _, body = self.call("POST", "/v1/requests", self.request_body(), {"Authorization": f"Bearer {self.api_token}"})

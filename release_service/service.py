@@ -1,6 +1,7 @@
 """Release workflow: consensus, deterministic export, durable provenance."""
 
 import hashlib
+import threading
 import uuid
 from datetime import date
 from pathlib import Path
@@ -50,6 +51,8 @@ def _scope(value: Any) -> dict[str, Any]:
     if not isinstance(columns, list) or not columns or any(not isinstance(col, str) for col in columns):
         raise ValueError("columns must be a non-empty list")
     source = CATALOG[filename]
+    if columns == ["*"]:
+        columns = list(source.columns)
     if len(columns) != len(set(columns)) or any(column not in source.columns for column in columns):
         raise ValueError("scope contains duplicate or unapproved columns")
     lower, upper = _bound(value.get("date_from"), "date_from"), _bound(value.get("date_to"), "date_to")
@@ -114,8 +117,9 @@ class ReleaseService:
         self.artifact_dir = self.storage_dir / "artifacts"
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
         self.store = ReleaseStore(database_path or self.storage_dir / "releases.sqlite3")
+        self._artifact_migration_lock = threading.Lock()
 
-    def decision_context(self, stakeholder_id: str) -> dict[str, str]:
+    def decision_context(self, stakeholder_id: str, filename: str | None = None) -> dict[str, Any]:
         guide_path = (self.facilitator_dir / "guia_facilitador.md").resolve()
         try:
             guide_path.relative_to(self.facilitator_dir)
@@ -124,7 +128,13 @@ class ReleaseService:
         if not guide_path.is_file():
             raise FileNotFoundError("facilitator guide is unavailable")
         guide_text = guide_path.read_text(encoding="utf-8")
-        return build_decision_context(guide_text, stakeholder_id)
+        context = build_decision_context(guide_text, stakeholder_id)
+        if filename is not None:
+            source = CATALOG.get(filename)
+            if source is None:
+                raise ValueError("file is not in the release catalog")
+            context["available_columns"] = list(source.columns)
+        return context
 
     def submit_request(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(payload, dict):
@@ -311,16 +321,26 @@ class ReleaseService:
         return self.store.revoke_release(release_id)
 
     def download_path(self, release_id: str) -> Path:
-        release = self.store.get_release(release_id)
-        if release is None:
-            raise FileNotFoundError("release not found")
-        if release["revoked_at"]:
-            raise PermissionError("release has been revoked")
-        path = (self.artifact_dir / release["artifact_name"]).resolve()
-        try:
-            path.relative_to(self.artifact_dir.resolve())
-        except ValueError as exc:
-            raise FileNotFoundError("release artifact not found") from exc
-        if not path.is_file():
-            raise FileNotFoundError("release artifact not found")
-        return path
+        from .exporter import convert_csv_artifact_to_xlsx
+
+        with self._artifact_migration_lock:
+            release = self.store.get_release(release_id)
+            if release is None:
+                raise FileNotFoundError("release not found")
+            if release["revoked_at"]:
+                raise PermissionError("release has been revoked")
+            path = (self.artifact_dir / release["artifact_name"]).resolve()
+            try:
+                path.relative_to(self.artifact_dir.resolve())
+            except ValueError as exc:
+                raise FileNotFoundError("release artifact not found") from exc
+            if not path.is_file():
+                raise FileNotFoundError("release artifact not found")
+            if path.suffix.lower() == ".csv":
+                converted = path.with_suffix(".xlsx")
+                convert_csv_artifact_to_xlsx(path, converted)
+                artifact_hash = hashlib.sha256(converted.read_bytes()).hexdigest()
+                self.store.update_release_artifact(release_id, converted.name, artifact_hash)
+                path.unlink(missing_ok=True)
+                path = converted
+            return path

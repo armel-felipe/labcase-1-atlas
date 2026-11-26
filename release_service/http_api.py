@@ -131,7 +131,7 @@ def create_server(host: str, port: int, service, api_token: str, download_token:
                     return
                 if path == "/v1/decision-context":
                     body = self._body()
-                    context = service.decision_context(body.get("stakeholder_id"))
+                    context = service.decision_context(body.get("stakeholder_id"), body.get("file"))
                     self._json(200, context)
                     return
                 match = re.fullmatch(r"/v1/requests/([a-f0-9]{32})/decision", path)

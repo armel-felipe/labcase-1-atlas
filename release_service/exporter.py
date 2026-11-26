@@ -40,6 +40,31 @@ def _append_text_row(worksheet, values: list[str]) -> None:
     worksheet.append(cells)
 
 
+def convert_csv_artifact_to_xlsx(source_path: Path, destination_path: Path) -> Path:
+    """Convert an already-filtered legacy CSV release artifact to XLSX."""
+    source_path, destination_path = Path(source_path), Path(destination_path)
+    temporary = destination_path.with_name(f".{destination_path.name}.{uuid.uuid4().hex}.tmp")
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet("Dados")
+    try:
+        with source_path.open("r", encoding="utf-8-sig", newline="") as source_handle:
+            for row in csv.reader(source_handle):
+                _append_text_row(worksheet, row)
+        workbook.save(temporary)
+        os.replace(temporary, destination_path)
+        return destination_path
+    except Exception:
+        try:
+            workbook.save(temporary)
+        except Exception:
+            pass
+        temporary.unlink(missing_ok=True)
+        destination_path.unlink(missing_ok=True)
+        raise
+    finally:
+        workbook.close()
+
+
 def export_xlsx(source_dir: Path, artifact_dir: Path, scope: dict[str, Any]) -> tuple[Path, str, int]:
     """Export an allowlisted subset as an XLSX workbook and return path, SHA-256, and row count."""
     filename = scope.get("file")

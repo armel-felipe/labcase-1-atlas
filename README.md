@@ -33,7 +33,7 @@ flowchart TD
     X -->|"somente leitura"| R
     R --> DB["Registro SQLite<br/>pedidos, decisões, hashes"]
     R --> ART["Artefatos XLSX persistentes"]
-    ART -->|"link estável<br/>sem expiração automática"| GATE["Caddy<br/>Basic Auth individual + token interno"]
+    ART -->|"link estável<br/>sem expiração automática"| GATE["Caddy<br/>token interno de gateway"]
     GATE --> C
 
     F -->|"consulta fontes do caso"| P
@@ -112,13 +112,13 @@ O checkout da VPS precisa estar na branch que contém as mudanças antes do `git
 
 ## Liberação de dados do facilitador
 
-O serviço de liberação mantém `99_Facilitador/` fora dos mounts do AnythingLLM, registra decisões em SQLite e produz cópias XLSX imutáveis; os CSVs originais continuam sendo as fontes. O código e a configuração Compose versionados não contêm tokens ou credenciais da implantação. A rota de download exige autenticação Basic individual da equipe. Consulte [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
+O serviço de liberação mantém `99_Facilitador/` fora dos mounts do AnythingLLM, registra decisões em SQLite e produz cópias XLSX imutáveis; os CSVs originais continuam sendo as fontes. O código e a configuração Compose versionados não contêm tokens ou credenciais da implantação. O Caddy publica somente links de download por ID de release e injeta um token interno no serviço; o ID do link é uma credencial bearer. Consulte [Fluxo de liberação de dados](docs/fluxo-liberacao-de-dados.md).
 
-O serviço de liberação não publica porta no host; a rota de download do Caddy exige Basic Auth individual. A versão deste repositório gera downloads XLSX; para aplicar a mudança na VPS, sincronize este checkout, regenere a base com os dois formatos e reconstrua o serviço com `docker compose -f compose.release.yml up -d --build`. O teste da fronteira retornou `401` sem credenciais e alcançou o serviço com as três contas válidas. Falta testar uma invocação real pelo chat para confirmar os metadados internos de usuário e conversa e validar o download XLSX após o deploy.
+O serviço de liberação não publica porta no host. O Caddy encaminha links de download por ID e injeta o token interno definido em `CASE_RELEASE_DOWNLOAD_TOKEN`; o ID é a credencial bearer do consultor e deve ser compartilhado apenas com a equipe. O token precisa estar configurado tanto no serviço quanto no container Caddy. A versão do serviço gera downloads XLSX e converte releases históricos CSV no primeiro download. Para aplicar mudanças na VPS, sincronize o checkout, regenere a base com os dois formatos e reconstrua o serviço com `docker compose -f compose.release.yml up -d --build`.
 
 Para cada pedido novo, o skill envia as últimas 12 mensagens relevantes e o contexto de política/persona ao provider LLM configurado no workspace, em duas avaliações de role-play. No ambiente verificado, o provider é `generic-openai` com endpoint `router.hostinger.com`. O CSV original e suas linhas não são enviados ao modelo. A integração foi ativada após autorização para esse tratamento; faça um primeiro pedido vago pelo chat e confirme que ele pede esclarecimento antes de solicitar dados reais.
 
-Após atualizar/recarregar a página do AnythingLLM, abra uma conversa nova no workspace Case Atlas; a skill aparecerá entre as ferramentas do agente. As credenciais Basic Auth são individuais e ficam armazenadas com acesso restrito na VPS. Ao adicionar um consultor à instância, provisionar também uma credencial de download individual no Caddy.
+Após atualizar/recarregar a página do AnythingLLM, abra uma conversa nova no workspace Case Atlas; a skill aparecerá entre as ferramentas do agente. A revogação de um release invalida seu link de download.
 
 ## Limites importantes
 

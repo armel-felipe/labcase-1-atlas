@@ -1,5 +1,7 @@
 import csv
+import hashlib
 from openpyxl import load_workbook
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +68,16 @@ class ReleaseServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.submit_request({"file": "pedidos.csv", "purpose": "analisar"})
 
+    def test_expands_all_columns_marker_using_catalog_order(self):
+        request = self.request(columns=["*"])
+
+        stored = self.service.get_request(request["request_id"])
+
+        self.assertEqual(
+            stored["requested_scope"]["columns"],
+            ["pedido_id", "linha_pedido_id", "cliente_id", "sku_id", "data_pedido", "data_prometida", "quantidade_pedida", "preco_unitario", "canal", "pedido_abertura"],
+        )
+
     def test_either_roleplay_refusal_blocks_artifact(self):
         request = self.request()
 
@@ -118,6 +130,34 @@ class ReleaseServiceTests(unittest.TestCase):
             ],
         )
         workbook.close()
+
+    def test_download_converts_legacy_csv_artifact_to_xlsx_and_updates_hash(self):
+        request = self.request()
+        release = self.approve(request["request_id"])
+        old_path = self.service.download_path(release["release_id"])
+        legacy_path = old_path.with_suffix(".csv")
+        with legacy_path.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["pedido_id", "data_pedido", "quantidade_pedida"])
+            writer.writerow(["P-1", "2026-05-01", "10"])
+        old_path.unlink()
+        legacy_digest = hashlib.sha256(legacy_path.read_bytes()).hexdigest()
+        with sqlite3.connect(self.storage / "releases.sqlite3") as connection:
+            connection.execute(
+                "UPDATE releases SET artifact_name = ?, artifact_sha256 = ? WHERE release_id = ?",
+                (legacy_path.name, legacy_digest, release["release_id"]),
+            )
+
+        converted_path = self.service.download_path(release["release_id"])
+
+        self.assertEqual(converted_path.suffix, ".xlsx")
+        self.assertFalse(legacy_path.exists())
+        workbook = load_workbook(converted_path, read_only=True, data_only=True)
+        self.assertEqual(list(workbook.active.iter_rows(values_only=True)), [("pedido_id", "data_pedido", "quantidade_pedida"), ("P-1", "2026-05-01", "10")])
+        workbook.close()
+        stored_release = self.service.store.get_release(release["release_id"])
+        self.assertEqual(stored_release["artifact_name"], converted_path.name)
+        self.assertEqual(stored_release["artifact_sha256"], hashlib.sha256(converted_path.read_bytes()).hexdigest())
 
     def test_narrower_request_creates_derivative_of_existing_release(self):
         broad = self.request(date_from="2026-05-01", date_to="2026-05-03")

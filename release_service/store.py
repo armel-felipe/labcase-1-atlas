@@ -152,6 +152,15 @@ class ReleaseStore:
             ).fetchone()
             return self._release_dict(row)
 
+    def update_release_artifact(self, release_id: str, artifact_name: str, artifact_sha256: str) -> None:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "UPDATE releases SET artifact_name = ?, artifact_sha256 = ? WHERE release_id = ?",
+                (artifact_name, artifact_sha256, release_id),
+            )
+            if cursor.rowcount != 1:
+                raise FileNotFoundError("release not found")
+
     def revoke_release(self, release_id: str) -> bool:
         with self._connect() as connection:
             cursor = connection.execute(

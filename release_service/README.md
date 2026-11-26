@@ -10,7 +10,7 @@ Para julgar um pedido novo, o skill busca no serviço a política geral e soment
 
 No ambiente verificado, o provider do AnythingLLM é `generic-openai` com endpoint `router.hostinger.com`. Assim, a política/perfil selecionados e as últimas 12 mensagens usadas na negociação passam por esse provider durante as duas avaliações. O CSV original e suas linhas não são enviados ao modelo. Essa transferência foi autorizada para a ativação atual.
 
-O Caddy publica a rota de download com autenticação Basic individual e encaminha o token interno esperado pelo serviço. O contêiner do serviço não publica porta no host; executado fora do Compose, o servidor escuta em `127.0.0.1` por padrão.
+O Caddy publica a rota de download por ID de release e encaminha o token interno esperado pelo serviço. O ID do link é uma credencial bearer, então não publique URLs de download em canais abertos. O contêiner do serviço não publica porta no host; executado fora do Compose, o servidor escuta em `127.0.0.1` por padrão.
 
 ## Executar localmente
 
@@ -100,23 +100,20 @@ Uma liberação bem-sucedida retorna `release_id`, escopo, hashes e número de l
 
 ## Fronteira de download no Caddy
 
-O endpoint de download exige `X-Case-Atlas-Gateway-Token`, além do login individual da equipe feito pelo Caddy. O trecho ativo separa a rota de download do proxy do AnythingLLM:
+O endpoint de download exige `X-Case-Atlas-Gateway-Token`. O Caddy encaminha apenas a rota de release e injeta esse token; o ID aleatório é o segredo do link de download:
 
 ```caddyfile
 @case_release_download path_regexp release ^/v1/releases/[a-f0-9]{32}/download$
 handle @case_release_download {
-	basic_auth argon2id {
-		<consultor> <hash-argon2id-individual>
-	}
 	reverse_proxy case-release:8091 {
 		header_up X-Case-Atlas-Gateway-Token {$CASE_RELEASE_DOWNLOAD_TOKEN}
 	}
 }
 ```
 
-`CASE_RELEASE_DOWNLOAD_TOKEN` está no ambiente do contêiner Caddy. O Caddy exige credencial Basic individual para cada conta ativa do AnythingLLM; os hashes Argon2id ficam em `/etc/caddy-local/proxies.caddy`, e as senhas iniciais estão no arquivo root-only `/root/case-atlas-download-credentials.txt` para distribuição pelo administrador. O teste público retornou `401` sem Basic Auth e encaminhou as três credenciais válidas ao serviço. Ao adicionar uma conta AnythingLLM, provisionar também uma credencial Caddy; a lista não é sincronizada automaticamente. Esse mecanismo é separado do login do AnythingLLM; o SSO/sessão do AnythingLLM não está ligado ao endpoint.
+`CASE_RELEASE_DOWNLOAD_TOKEN` deve existir no `.env` do serviço e no `.env` do projeto Caddy, com o mesmo valor. O Compose do Caddy precisa passá-lo ao container em `environment`; ele nunca deve aparecer no navegador. A API administrativa continua privada e usa `CASE_RELEASE_API_TOKEN`.
 
-As operações administrativas de revogação usam `POST /v1/releases/<release_id>/revoke` com o token de API; não publique essa rota no Caddy. A configuração ativa expõe somente a rota protegida de download.
+As operações administrativas de revogação usam `POST /v1/releases/<release_id>/revoke` com o token de API; não publique essa rota no Caddy. A configuração ativa expõe somente a rota de download por ID de release.
 
 ## Verificação local
 
