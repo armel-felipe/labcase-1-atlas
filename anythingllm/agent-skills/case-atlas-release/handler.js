@@ -15,6 +15,10 @@ function normalizeColumns(value) {
   return [...new Set(columns.map((item) => item.trim()))];
 }
 
+function markdownDownloadLink(url) {
+  return `[Baixar XLSX](${url})`;
+}
+
 function makeTranscript(chats) {
   if (!Array.isArray(chats)) return "";
   return chats.slice(-MAX_TRANSCRIPT_MESSAGES).map((message) => {
@@ -115,7 +119,7 @@ module.exports.runtime = {
       });
       if (created.status === "released" && created.release_id) {
         const downloadUrl = `${downloadBaseUrl.replace(/\/$/, "")}/v1/releases/${created.release_id}/download`;
-        return JSON.stringify({ request_id: created.request_id, release_id: created.release_id, status: "released", scope: created.scope, row_count: created.row_count, reused: true, download_url: downloadUrl });
+        return JSON.stringify({ request_id: created.request_id, release_id: created.release_id, status: "released", scope: created.scope, row_count: created.row_count, reused: true, download_url: downloadUrl, download_markdown: markdownDownloadLink(downloadUrl) });
       }
 
       const transcript = makeTranscript(this?.super?.chats);
@@ -139,7 +143,7 @@ module.exports.runtime = {
       }
       const base = downloadBaseUrl.replace(/\/$/, "");
       const downloadUrl = `${base}/v1/releases/${decision.release_id}/download`;
-      return JSON.stringify({ request_id: created.request_id, release_id: decision.release_id, status: "released", scope: decision.scope, row_count: decision.row_count, reason: reasons, download_url: downloadUrl });
+      return JSON.stringify({ request_id: created.request_id, release_id: decision.release_id, status: "released", scope: decision.scope, row_count: decision.row_count, reason: reasons, download_url: downloadUrl, download_markdown: markdownDownloadLink(downloadUrl) });
     } catch (error) {
       this?.logger?.(`Case Atlas release skill failed: ${error.message}`);
       return "Não consegui concluir a solicitação; nenhum arquivo foi disponibilizado. Verifique o escopo e tente novamente.";

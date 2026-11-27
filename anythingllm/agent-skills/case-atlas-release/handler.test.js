@@ -95,6 +95,7 @@ test("uses trusted AnythingLLM workspace, user and chat metadata, then returns s
     assert.deepEqual(stakeholderRequest.requested_scope, facilitatorRequest.requested_scope);
     assert.match(fixture.completions[0][0].content, /POLICY_SECRET/);
     assert.match(result, /https:\/\/llm\.armelfelipe\.com\.br\/v1\/releases\/[a-f0-9]{32}\/download/, result);
+    assert.match(result, /\[Baixar XLSX\]\(https:\/\/llm\.armelfelipe\.com\.br\/v1\/releases\/[a-f0-9]{32}\/download\)/, result);
     assert.doesNotMatch(result, /ANA_PROFILE_SECRET|POLICY_SECRET|t{48}/);
   } finally {
     fixture.restore();
@@ -170,6 +171,7 @@ test("reuses an existing release without loading facilitator context or invoking
     assert.equal(fixture.completions.length, 0);
     assert.match(result, /"reused":true/);
     assert.match(result, /https:\/\/llm\.armelfelipe\.com\.br\/v1\/releases\/[a-f0-9]{32}\/download/);
+    assert.match(result, /\[Baixar XLSX\]\(https:\/\/llm\.armelfelipe\.com\.br\/v1\/releases\/[a-f0-9]{32}\/download\)/);
   } finally {
     fixture.restore();
   }

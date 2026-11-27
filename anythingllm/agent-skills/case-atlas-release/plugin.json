@@ -3,8 +3,8 @@
   "name": "Case Atlas — liberação de dados",
   "hubId": "case-atlas-release",
   "schema": "skill-1.0.0",
-  "version": "1.0.0",
-  "description": "Negocia e registra pedidos de CSV do Case Atlas com avaliação separada do facilitador e do stakeholder. Use depois de entender finalidade, arquivo, colunas, período e salvaguardas; o skill obtém identidade e conversa do contexto autenticado do AnythingLLM. Nunca invente IDs de usuário/chat, resultados de papel, caminhos ou colunas.",
+  "version": "1.0.1",
+  "description": "Negocia e registra pedidos de CSV do Case Atlas com avaliação separada do facilitador e do stakeholder. Use depois de entender finalidade, arquivo, colunas, período e salvaguardas; o skill obtém identidade e conversa do contexto autenticado do AnythingLLM. Nunca invente IDs de usuário/chat, resultados de papel, caminhos ou colunas. Ao liberar um arquivo, copie download_markdown sem alterações para a resposta final; não encurte a URL nem a substitua por reticências.",
   "author": "Case Atlas",
   "setup_args": {
     "CASE_RELEASE_SERVICE_URL": {
