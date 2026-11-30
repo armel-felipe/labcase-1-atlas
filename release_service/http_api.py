@@ -10,11 +10,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 MAX_BODY_BYTES = 1_048_576
-def create_server(host: str, port: int, service, api_token: str, download_token: str) -> ThreadingHTTPServer:
+from .workspace_auth import AnythingLLMWorkspaceVerifier, WorkspaceAuthorizationUnavailable
+
+
+def create_server(host: str, port: int, service, api_token: str, workspace_authorizer) -> ThreadingHTTPServer:
     if not isinstance(api_token, str) or len(api_token) < 32:
         raise ValueError("CASE_RELEASE_API_TOKEN must contain at least 32 characters")
-    if not isinstance(download_token, str) or len(download_token) < 32:
-        raise ValueError("CASE_RELEASE_DOWNLOAD_TOKEN must contain at least 32 characters")
+    if not callable(workspace_authorizer):
+        raise ValueError("workspace authorizer must be callable")
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CaseAtlasRelease/1.0"
@@ -40,11 +43,72 @@ def create_server(host: str, port: int, service, api_token: str, download_token:
             return True
 
         def _download_authorized(self) -> bool:
-            actual = self.headers.get("X-Case-Atlas-Gateway-Token", "")
-            if not hmac.compare_digest(actual, download_token):
-                self._json(401, {"error": "team authentication required"})
+            authorization = self.headers.get("Authorization", "")
+            if not authorization.startswith("Bearer ") or not authorization[7:].strip():
+                self._json(401, {"error": "AnythingLLM login required"})
+                return False
+            try:
+                allowed = workspace_authorizer(authorization)
+            except WorkspaceAuthorizationUnavailable:
+                self._json(503, {"error": "workspace authorization unavailable"})
+                return False
+            if not allowed:
+                self._json(403, {"error": "Case Atlas workspace access required"})
                 return False
             return True
+
+        def _download_bootstrap(self):
+            page = """<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download Case Atlas</title>
+<body><main><p id="status">Validando seu acesso ao workspace Case Atlas...</p><a id="login" href="/" hidden>Entrar no AnythingLLM</a><a id="download" hidden>Baixar XLSX</a></main>
+<script>
+(async () => {
+  const status = document.getElementById("status");
+  const login = document.getElementById("login");
+  const download = document.getElementById("download");
+  const token = localStorage.getItem("anythingllm_authToken");
+  if (!token) {
+    status.textContent = "Entre no AnythingLLM e abra este link novamente.";
+    login.hidden = false;
+    return;
+  }
+  try {
+    const response = await fetch(location.pathname + location.search, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      status.textContent = response.status === 401
+        ? "Sua sessão expirou. Entre no AnythingLLM e abra este link novamente."
+        : response.status === 403
+          ? "Sua conta não tem acesso ao workspace Case Atlas."
+          : "Não foi possível baixar o arquivo. Atualize a página ou contate o mantenedor.";
+      if (response.status === 401) login.hidden = false;
+      return;
+    }
+    const id = location.pathname.split("/").filter(Boolean).slice(-2, -1)[0] || "release";
+    download.href = URL.createObjectURL(await response.blob());
+    download.download = `case-atlas-${id}.xlsx`;
+    download.hidden = false;
+    download.click();
+    status.textContent = "Download iniciado. Se não começar automaticamente, clique em Baixar XLSX.";
+  } catch (_) {
+    status.textContent = "Não foi possível validar sua sessão. Entre no AnythingLLM e tente novamente.";
+    login.hidden = !token;
+  }
+})();
+</script></body></html>""".encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(page)
 
         def _body(self) -> dict:
             raw_length = self.headers.get("Content-Length")
@@ -101,6 +165,9 @@ def create_server(host: str, port: int, service, api_token: str, download_token:
                 return
             match = re.fullmatch(r"/v1/releases/([a-f0-9]{32})/download", path)
             if match:
+                if not self.headers.get("Authorization") and "text/html" in self.headers.get("Accept", "").lower():
+                    self._download_bootstrap()
+                    return
                 if not self._download_authorized():
                     return
                 try:
@@ -159,13 +226,18 @@ def serve_from_environment() -> None:
     source_dir = Path(os.environ["CASE_RELEASE_SOURCE_DIR"])
     storage_dir = Path(os.environ["CASE_RELEASE_STORAGE_DIR"])
     api_token = os.environ["CASE_RELEASE_API_TOKEN"]
-    download_token = os.environ["CASE_RELEASE_DOWNLOAD_TOKEN"]
     host = os.environ.get("CASE_RELEASE_HOST", "127.0.0.1")
     port = int(os.environ.get("CASE_RELEASE_PORT", "8091"))
     from .service import ReleaseService
 
     facilitator_dir = Path(os.environ.get("CASE_RELEASE_FACILITATOR_DIR", source_dir.parent))
-    server = create_server(host, port, ReleaseService(source_dir, storage_dir, facilitator_dir=facilitator_dir), api_token, download_token)
+    workspace_verify_url = os.environ.get(
+        "CASE_RELEASE_WORKSPACE_VERIFY_URL",
+        "http://anythingllm:3001/api/workspace/case_atlas",
+    )
+    workspace_slug = os.environ.get("CASE_RELEASE_WORKSPACE_SLUG", "case_atlas")
+    workspace_authorizer = AnythingLLMWorkspaceVerifier(workspace_verify_url, workspace_slug)
+    server = create_server(host, port, ReleaseService(source_dir, storage_dir, facilitator_dir=facilitator_dir), api_token, workspace_authorizer)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

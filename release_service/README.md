@@ -10,7 +10,7 @@ Para julgar um pedido novo, o skill busca no serviço a política geral e soment
 
 No ambiente verificado, o provider do AnythingLLM é `generic-openai` com endpoint `router.hostinger.com`. Assim, a política/perfil selecionados e as últimas 12 mensagens usadas na negociação passam por esse provider durante as duas avaliações. O CSV original e suas linhas não são enviados ao modelo. Essa transferência foi autorizada para a ativação atual.
 
-O Caddy publica a rota de download por ID de release e encaminha o token interno esperado pelo serviço. O ID do link é uma credencial bearer, então não publique URLs de download em canais abertos. O contêiner do serviço não publica porta no host; executado fora do Compose, o servidor escuta em `127.0.0.1` por padrão.
+O Caddy publica a rota de download e encaminha a sessão Bearer do AnythingLLM sem alterá-la. A cada download, o serviço consulta o endpoint autenticado `/api/workspace/case_atlas`; o acesso depende da sessão atual e da permissão do usuário no workspace. O link não carrega token na URL. O contêiner do serviço não publica porta no host; executado fora do Compose, o servidor escuta em `127.0.0.1` por padrão.
 
 ## Executar localmente
 
@@ -20,7 +20,8 @@ Requer Python 3.12 e `openpyxl` (declarado em `requirements.txt`).
 export CASE_RELEASE_SOURCE_DIR=/opt/agent-projects/case_lab/99_Facilitador/data_room_seed
 export CASE_RELEASE_STORAGE_DIR=/opt/agent-projects/case_lab/case_release_storage
 export CASE_RELEASE_API_TOKEN='<segredo aleatório com pelo menos 32 caracteres>'
-export CASE_RELEASE_DOWNLOAD_TOKEN='<outro segredo aleatório com pelo menos 32 caracteres>'
+export CASE_RELEASE_WORKSPACE_VERIFY_URL='http://anythingllm:3001/api/workspace/case_atlas'
+export CASE_RELEASE_WORKSPACE_SLUG='case_atlas'
 export CASE_RELEASE_HOST=127.0.0.1
 export CASE_RELEASE_PORT=8091
 python3 -m pip install -r requirements.txt
@@ -29,7 +30,7 @@ python3 -m release_service
 
 Mantenha `CASE_RELEASE_STORAGE_DIR` fora do Git e faça backup de `releases.sqlite3` e `artifacts/` juntos. O mount de `99_Facilitador/data_room_seed` no processo/contêiner do serviço deve ser somente leitura. Nunca monte `99_Facilitador/` no AnythingLLM dos consultores. `gerar_data_room.py` cria um CSV e um XLSX por tabela na base; o serviço lê o CSV e grava cada liberação como XLSX.
 
-Gere os dois segredos fora do repositório, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`. Não reutilize o token de API do AnythingLLM.
+Gere o token de API fora do repositório, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`. Não reutilize a chave administrativa do AnythingLLM.
 
 ## Container preparado para a VPS
 
@@ -37,7 +38,7 @@ Gere os dois segredos fora do repositório, por exemplo com `python3 -c 'import 
 
 Os segredos ficam em `.env` (ignorado pelo Git, modo `0600`), e o diretório persistente pertence ao UID/GID `10001`. Para reconstruir após uma mudança de código, use `docker compose -f compose.release.yml up -d --build`. O skill chama `http://case-release:8091` pela rede do AnythingLLM; Caddy alcança o mesmo alias pela rede dele.
 
-O skill está instalado em `/app/server/storage/plugins/agent-skills/case-atlas-release/` no contêiner AnythingLLM, ativo e configurado com `CASE_RELEASE_SERVICE_URL`, `CASE_RELEASE_API_TOKEN` e `CASE_RELEASE_DOWNLOAD_BASE_URL`. O token de API é usado apenas entre contêineres; não aparece no link entregue ao consultor. O `CASE_RELEASE_DOWNLOAD_TOKEN` fica somente no serviço e no Caddy. O formato do runtime de identidade/chat é interno à versão 1.19.0; valide uma invocação real após atualizações do AnythingLLM.
+O skill está instalado em `/app/server/storage/plugins/agent-skills/case-atlas-release/` no contêiner AnythingLLM, ativo e configurado com `CASE_RELEASE_SERVICE_URL`, `CASE_RELEASE_API_TOKEN` e `CASE_RELEASE_DOWNLOAD_BASE_URL`. O token de API é usado apenas entre contêineres; não aparece no link entregue ao consultor. Para baixar, a página no mesmo host lê o JWT já mantido no `localStorage` do AnythingLLM e refaz a chamada com `Authorization: Bearer ...`; o serviço valida o JWT e a associação ao workspace usando o endpoint autenticado do AnythingLLM. O formato do runtime de identidade/chat é interno à versão 1.19.0; valide uma invocação real após atualizações do AnythingLLM.
 
 ## API privada
 
@@ -96,22 +97,20 @@ Content-Type: application/json
 }
 ```
 
-Uma liberação bem-sucedida retorna `release_id`, escopo, hashes e número de linhas. O endereço de download é estável: `https://llm.armelfelipe.com.br/v1/releases/<release_id>/download`. A rota responde com o tipo MIME de XLSX e um nome `.xlsx` para download. Pedidos com o mesmo propósito, escopo, salvaguardas e hash atual da fonte reutilizam o artefato ativo; um escopo mais restrito pode gerar uma cópia derivada do mesmo snapshot da fonte nessas mesmas condições. Se as salvaguardas ou a fonte mudarem, ou se o pedido for mais amplo ou tiver outra finalidade, haverá nova negociação. As liberações antigas mantêm seus próprios snapshots e permanecem disponíveis até revogação explícita.
+Uma liberação bem-sucedida retorna `release_id`, escopo, hashes e número de linhas. O endereço de download é estável: `https://llm.armelfelipe.com.br/v1/releases/<release_id>/download`. Uma navegação direta abre a página mínima que usa a sessão AnythingLLM; a chamada autenticada retorna o tipo MIME de XLSX e um nome `.xlsx` para download. Pedidos com o mesmo propósito, escopo, salvaguardas e hash atual da fonte reutilizam o artefato ativo; um escopo mais restrito pode gerar uma cópia derivada do mesmo snapshot da fonte nessas mesmas condições. Se as salvaguardas ou a fonte mudarem, ou se o pedido for mais amplo ou tiver outra finalidade, haverá nova negociação. As liberações antigas mantêm seus próprios snapshots e permanecem disponíveis até revogação explícita.
 
 ## Fronteira de download no Caddy
 
-O endpoint de download exige `X-Case-Atlas-Gateway-Token`. O Caddy encaminha apenas a rota de release e injeta esse token; o ID aleatório é o segredo do link de download:
+O endpoint de download exige um JWT Bearer válido do AnythingLLM e confirma que a conta pode acessar o workspace `case_atlas`. Uma navegação direta sem cabeçalho retorna uma página mínima no mesmo host; ela lê `anythingllm_authToken` do `localStorage` e refaz a chamada com `Authorization: Bearer ...`. O token nunca vai na URL. O Caddy encaminha a rota e preserva o cabeçalho de autenticação:
 
 ```caddyfile
 @case_release_download path_regexp release ^/v1/releases/[a-f0-9]{32}/download$
 handle @case_release_download {
-	reverse_proxy case-release:8091 {
-		header_up X-Case-Atlas-Gateway-Token {$CASE_RELEASE_DOWNLOAD_TOKEN}
-	}
+	reverse_proxy case-release:8091
 }
 ```
 
-`CASE_RELEASE_DOWNLOAD_TOKEN` deve existir no `.env` do serviço e no `.env` do projeto Caddy, com o mesmo valor. O Compose do Caddy precisa passá-lo ao container em `environment`; ele nunca deve aparecer no navegador. A API administrativa continua privada e usa `CASE_RELEASE_API_TOKEN`.
+Configure `CASE_RELEASE_WORKSPACE_VERIFY_URL` para o endpoint interno `GET /api/workspace/<slug>` do AnythingLLM e `CASE_RELEASE_WORKSPACE_SLUG` para o slug autorizado. A verificação falha fechada se o AnythingLLM estiver indisponível ou se o usuário não tiver acesso ao workspace. A API administrativa continua privada e usa `CASE_RELEASE_API_TOKEN`.
 
 As operações administrativas de revogação usam `POST /v1/releases/<release_id>/revoke` com o token de API; não publique essa rota no Caddy. A configuração ativa expõe somente a rota de download por ID de release.
 

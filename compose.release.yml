@@ -11,7 +11,8 @@ services:
       CASE_RELEASE_HOST: 0.0.0.0
       CASE_RELEASE_PORT: 8091
       CASE_RELEASE_API_TOKEN: ${CASE_RELEASE_API_TOKEN:?Set CASE_RELEASE_API_TOKEN in .env}
-      CASE_RELEASE_DOWNLOAD_TOKEN: ${CASE_RELEASE_DOWNLOAD_TOKEN:?Set CASE_RELEASE_DOWNLOAD_TOKEN in .env}
+      CASE_RELEASE_WORKSPACE_VERIFY_URL: ${CASE_RELEASE_WORKSPACE_VERIFY_URL:-http://anythingllm:3001/api/workspace/case_atlas}
+      CASE_RELEASE_WORKSPACE_SLUG: ${CASE_RELEASE_WORKSPACE_SLUG:-case_atlas}
     volumes:
       - ./99_Facilitador:/app/facilitator:ro
       - ${CASE_RELEASE_STORAGE_PATH:-/opt/agent-projects/case_lab/case_release_storage}:/app/storage
